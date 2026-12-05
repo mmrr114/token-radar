@@ -644,3 +644,105 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
 export function dataScript(radar: RadarData): string {
   return `window.RADAR=${JSON.stringify(radar)};\n`;
 }
+
+// ---------------------------------------------------------------- the model, described
+
+/** The six multipliers one board row carries, in the order the model applies them. */
+export interface ValueBreakdown {
+  base_multiple: number;
+  category_multiple: number;
+  growth_multiplier: number;
+  chain_multiplier: number;
+  maturity_multiplier: number;
+  scale_multiplier: number;
+}
+
+/** A board row's six multipliers, as the dashboard's breakdown shows them. */
+export function valueBreakdown(row: BoardRow): ValueBreakdown {
+  return {
+    base_multiple: row.model.base_multiple,
+    category_multiple: row.model.category_multiple,
+    growth_multiplier: row.model.growth_multiplier,
+    chain_multiplier: row.model.chain_multiplier,
+    maturity_multiplier: row.model.maturity_multiplier,
+    scale_multiplier: row.model.scale_multiplier,
+  };
+}
+
+/** One step of the breakdown chain: the factor applied and the value it leaves behind. */
+export interface BreakdownStep {
+  label: string;
+  factor: number;
+  value_usd: number;
+}
+
+/**
+ * The breakdown chain: the TVL base, then each multiplier in turn, with the running value after
+ * every step, so a reader can see how the implied value is reached instead of only the total.
+ * The stored multipliers are rounded to four decimals, so the last step's value is the row's own
+ * implied value rather than the product of the rounded figures.
+ */
+export function breakdownChain(row: BoardRow): BreakdownStep[] {
+  const b = valueBreakdown(row);
+  const steps: BreakdownStep[] = [{ label: 'TVL base', factor: b.base_multiple, value_usd: Math.round(row.tvl_usd * b.base_multiple) }];
+  let running = row.tvl_usd * b.base_multiple;
+  const apply = (label: string, factor: number): void => {
+    running *= factor;
+    steps.push({ label, factor, value_usd: Math.round(running) });
+  };
+  apply('Category', b.category_multiple);
+  apply('7d growth', b.growth_multiplier);
+  apply('Chain breadth', b.chain_multiplier);
+  apply('Maturity', b.maturity_multiplier);
+  apply('Scale', b.scale_multiplier);
+  steps[steps.length - 1]!.value_usd = row.implied_value_usd;
+  return steps;
+}
+
+/** The radar-2 model on one card: what it is, what it scores with, and what it leaves out. */
+export interface ModelCard {
+  version: string;
+  formula: string;
+  inputs: string[];
+  base_multiple: number;
+  category_multiples: number;
+  growth_weight: number;
+  growth_range: [number, number];
+  chain_step: number;
+  chain_cap: number;
+  maturity_floor: number;
+  maturity_range: number;
+  age_half_life_days: number;
+  unknown_age_days: number;
+  scale_reference_usd: number;
+  scale_exponent: number;
+  scale_floor: number;
+  early_rows: number;
+  live_rows: number;
+  excludes: string[];
+}
+
+/** The model card for `model`: the constants, the formula and the scope, in one object. */
+export function modelCard(model: ModelConstants = MODEL): ModelCard {
+  return {
+    version: MODEL_VERSION,
+    formula: 'implied = round(tvl_usd x base_multiple x category x growth x chains x maturity x scale)',
+    inputs: ['tvl_usd', 'change_7d', 'chains', 'listed_at', 'category'],
+    base_multiple: model.base_multiple,
+    category_multiples: Object.keys(CATEGORY_MULTIPLES).length,
+    growth_weight: model.growth_weight,
+    growth_range: [model.growth_floor, model.growth_cap],
+    chain_step: model.chain_step,
+    chain_cap: model.chain_cap,
+    maturity_floor: model.maturity_floor,
+    maturity_range: model.maturity_range,
+    age_half_life_days: model.age_half_life,
+    unknown_age_days: model.unknown_age_days,
+    scale_reference_usd: model.scale_ref,
+    scale_exponent: model.scale_exponent,
+    scale_floor: model.scale_floor,
+    early_rows: EARLY_ROWS,
+    live_rows: LIVE_ROWS,
+    excludes: ['protocol names', 'live-token market caps', 'anything outside the snapshot'],
+  };
+}

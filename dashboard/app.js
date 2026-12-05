@@ -46,6 +46,28 @@
     return Math.max(1, Math.round(row.tvl_usd * model.base_multiple * catMult * growthMult * chainMult * maturity * scaleMult));
   }
 
+  // The value breakdown: the TVL base, then each multiplier in turn with the running value, so the
+  // detail view shows how the implied value is reached instead of only the total. The row's stored
+  // multipliers are rounded to four decimals, so the last step carries the board's own figure.
+  function breakdownOf(row, model) {
+    var steps = [];
+    var running = row.tvl_usd * model.base_multiple;
+    steps.push({ label: 'TVL base', factor: model.base_multiple, value: Math.round(running) });
+    var factors = [
+      ['Category', row.category_multiple],
+      ['Seven-day growth', row.growth_multiplier],
+      ['Chain breadth', row.chain_multiplier],
+      ['Maturity', row.maturity_multiplier],
+      ['Scale', row.scale_multiplier]
+    ];
+    factors.forEach(function (f) {
+      running = running * f[1];
+      steps.push({ label: f[0], factor: f[1], value: Math.round(running) });
+    });
+    steps[steps.length - 1].value = row.implied_value_usd;
+    return steps;
+  }
+
   function el(tag, attrs) {
     var node = document.createElement(tag);
     if (attrs) {
@@ -289,6 +311,16 @@
         el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
       ),
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(impliedOf(row, DATA.model)) + (impliedOf(row, DATA.model) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
+    ));
+    dialog.appendChild(el('section', { class: 'detail-section' },
+      el('h3', { text: 'Value breakdown' }),
+      el('div', { class: 'equation' }, breakdownOf(row, DATA.model).map(function (s, i) {
+        return el('div', null,
+          el('span', { text: s.label + '  x ' + s.factor }),
+          el('b', { class: 'num', text: fmtUsd(s.value) })
+        );
+      })),
+      el('p', { class: 'sub', text: 'Each step multiplies the running value by one factor; the last step is the implied value board.json carries.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan' }),
